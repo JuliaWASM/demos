@@ -46,9 +46,13 @@ wglJs = wglJs.replace(/^export\s*\{[^}]*\};?\s*$/gm, '') + `window.__wglResolve(
 const initM = initJs.match(/^Bonito\.init_session\("([^"]+)", Bonito\.fetch_binary\('data:application\/octet-stream;base64,([A-Za-z0-9+/=]+)'\), "root", (false|true)\);\s*$/);
 if (!initM) throw new Error('unexpected init_session script');
 const sessionBytes = b64(initM[2]);
-const local = Buffer.from((process.env.STRIP_PREFIX ?? path.resolve(here, '..', '..')) + '/');   // (the work folder)
-for (let i = sessionBytes.indexOf(local); i >= 0; i = sessionBytes.indexOf(local, i)) {
-  Buffer.from('build/'.padStart(local.length, '.')).copy(sessionBytes, i); i += local.length;
+// (this folder: src/, build/; and the Julia depots, which may be elsewhere)
+const prefixes = [process.env.STRIP_PREFIX ?? path.resolve(here, '..'),
+  ...(process.env.JULIA_DEPOT_PATH ?? '').split(':').filter(Boolean)].map((p) => path.resolve(p));
+for (const local of prefixes.map((p) => Buffer.from(p + '/')).sort((a, b) => b.length - a.length)) {
+  for (let i = sessionBytes.indexOf(local); i >= 0; i = sessionBytes.indexOf(local, i)) {
+    Buffer.from('build/'.padStart(local.length, '.')).copy(sessionBytes, i); i += local.length;
+  }
 }
 if (sessionBytes.includes('/home/')) console.warn('make_page: the session data still holds a /home/ path');
 const sessionGz = zlib.gzipSync(sessionBytes, { level: 9 }).toString('base64');

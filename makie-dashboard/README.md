@@ -30,17 +30,65 @@ or shows the second series.
 
 ## Build
 
-Folder layout: `WORK/dashboard` (this folder), `WORK/env` (`setup_env.jl`), `WORK/src` (clones of
-WasmCodegen.jl, WasmCompat.jl, WasmHost.jl and Makie.jl at the commits in `WALLS.md`, with `patches/` applied),
-and `WORK/node` (`npm i playwright`, with Chromium installed).
+Supported: **Julia 1.13** (the committed `env/Manifest.toml` was resolved with 1.13.3; with juliaup,
+`juliaup add 1.13` and, if it isn't the default, `JULIA="julia +1.13"`), **Node ≥ 26** (tested with 26.10.0,
+npm 11.19.1), git, `/usr/bin/time` (GNU time) and Linux (`capped.sh` reads `/proc`). Memory: **6 GB free RAM is
+enough** (the largest peak is the precompilation, 4.4 GiB; see below). About 3 GB of disk for the clones, the
+depot and Chromium.
+
+From a clean checkout, in this folder:
 
 ```sh
-JULIA_NUM_PRECOMPILE_TASKS=4 dashboard/capped.sh logs/setup.log 1800 dashboard/setup_env.jl
-dashboard/build_all.sh
+./bootstrap.sh   # src/ (pinned clones, patches/), env/ (instantiate + precompile), node_modules/ (npm ci) + Chromium
+./build_all.sh   # build/: the page build/index.html, the module, the logs in logs/
 ```
 
-Every Julia step runs on its own under `capped.sh`: `--heap-size-hint=6G`, `/usr/bin/time -v` and a 12 GiB
-watchdog.
+`bootstrap.sh` clones each source dependency at the full SHA below (Makie: the base, then the six fork branches
+merged locally in this order with a fixed identity and date, so the merge commit is the same everywhere; the
+script checks it), applies `patches/`, instantiates the committed `env/Manifest.toml` (registered packages,
+Bonito 5.3.1 among them, are pinned there) and runs `npm ci` from `package-lock.json` (Playwright 1.65.1) and
+`playwright install chromium` (into `.cache/ms-playwright`). It can be rerun: existing clones are checked
+against the pins. `capped.sh LOG SECONDS setup_env.jl resolve` regenerates `env/` from `src/` (then commit it).
+
+| source | repository | commit |
+|---|---|---|
+| WasmCodegen.jl | github.com/gbaraldi/WasmCodegen.jl | `29d35a49a5f9ccd6e95822a2087bf4356ce7c096` |
+| WasmCompat.jl (+ patch) | github.com/JuliaWASM/WasmCompat.jl | `ceb589e13811a663eff460593208661d5bd63a10` |
+| WasmHost.jl | github.com/JuliaWASM/WasmHost.jl | `4bfe19440617c49549f82b11ab43bde719f5ff89` |
+| Makie.jl base (`ff/breaking-0.25`) | github.com/MakieOrg/Makie.jl | `f1a435436072bcbf375b25dc05229804661046cb` |
+| `pr/computepipeline-static-dispatch` | github.com/asinghvi17-bot/Makie.jl | `88e4251b8a99faf72b7634e523283ee946dbf753` |
+| `pr/colormap-typed` | same | `fae506b5cbae3987c4b5426d6d4c9838c24f56bd` |
+| `pr/ispressed-typed` | same | `465525f9e3f9ac6b1838b8b96062ea7358cca9be` |
+| `pr/julia-earcut` | same | `b58f531e3c8cd2de8052e154c4e0f3f01b93f28d` |
+| `trim/axis-typed-access` | same | `d954c406224e5ed60dbcddc5e5e5ce2d521add3d` |
+| `trim/cp-nesting-splat-fix` | same | `bedfca3739243ad866590a95fb82920cd28d3be9` |
+| Makie.jl, merged locally (+ patch) | (built by `bootstrap.sh`) | `2a5f5261c22a34f3d8a473a8ccbfb6cb453d2610`, tree `6d1fba47ea715d516d0e7ff6192efc01e2e1299c` |
+
+Every Julia step runs on its own under `capped.sh`: `--heap-size-hint=6G`, `/usr/bin/time -v`, a 12 GiB / time
+watchdog, and Julia's exit status (124 for a watchdog kill). `build_all.sh` empties `build/` first, stops at the
+first failing step and checks that each step wrote its outputs. Peak RSS per step (`/usr/bin/time -v`, this
+build, 2026-11-22):
+
+| step | peak RSS | time |
+|---|---|---|
+| `bootstrap.sh`: `setup_env.jl` (precompile, `JULIA_NUM_PRECOMPILE_TASKS=4`) | 4.41 GiB | 136 s |
+| `build_all.sh` 1: `build.jl build compile` | 2.61 GiB | 201 s (158 s in `WasmCodegen.compile`) |
+| `build_all.sh` 2: `optimize.jl` (wasm-opt -O2) | 1.97 GiB | 20 s |
+
+The other steps run in Node (`run_wasm.mjs`, `record_jsfn.mjs`, `make_page.mjs`, `check_page.mjs`).
+
+Variables (all optional):
+
+- `VERIFY` (`error` by default, or `warn`): WasmCodegen's `verify`. With `warn` the compile goes on past trim
+  verifier errors and writes them to `build/verifier.txt` (for diagnosis; the published build uses `error`).
+- `ENTRIES`: a comma-separated subset of `Prog.ENTRIES` to compile (e.g. `ENTRIES=mouse_move,state`), to bisect
+  a failing compile. The module then lacks the other entry points, so `build_all.sh` fails at step 3: run
+  `capped.sh logs/x.log 1200 build.jl build compile` directly for that.
+- `PROGRESS=1`: WasmCodegen prints its progress to the compile log.
+- `JULIA` (default `julia`), `JULIA_DEPOT_PATH` (default: `depot/` here in front of the default depots),
+  `JULIA_NUM_PRECOMPILE_TASKS` (bootstrap, default 4), `PLAYWRIGHT_BROWSERS_PATH` (default `.cache/ms-playwright`),
+  and for `make_page.mjs` `STRIP_PREFIX` (the local path blanked in the session data, default this folder; the
+  depots of `JULIA_DEPOT_PATH` are blanked too).
 
 ## Files
 
@@ -53,6 +101,8 @@ watchdog.
 - `overrides.jl` and `text_overrides.jl`: the ComputePipeline and text overlays.
 - `script.jl`: the event script.
 - `build.jl`: build, export, compile and native reference. `optimize.jl`: wasm-opt.
+- `bootstrap.sh`, `build_all.sh`, `capped.sh`: provisioning, the pipeline, one capped Julia run.
+- `env/`: the Julia project and its Manifest. `package.json`, `package-lock.json`: Playwright.
 - `js/`:
   - `wasi.mjs` and `glue.js`: the loader.
   - `make_page.mjs`: the page builder.

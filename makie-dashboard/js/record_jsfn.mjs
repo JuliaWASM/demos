@@ -3,9 +3,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { createRequire } from 'node:module';
+import { chromium } from 'playwright';   // (node_modules/ of this folder: package.json, npm ci)
 const here = path.dirname(new URL(import.meta.url).pathname);
-const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR ?? path.join(here, '..', '..', 'node'), 'package.json'))('playwright');
 const buildDir = path.resolve(process.argv[2]);
 const tmp = path.join(buildDir, 'record.html');
 execFileSync('node', [path.join(here, 'make_page.mjs'), buildDir, tmp, '--record'], { stdio: 'inherit' });

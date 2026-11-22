@@ -4,7 +4,8 @@ Each wall gives what happened, a repro, the package, the workaround used here an
 are under `deliverable/dashboard/` (in the repo, `makie-dashboard/`). The stack is WasmCodegen.jl `29d35a4`
 (main), WasmCompat.jl `ceb589e`, Makie `ff/breaking-0.25` plus the fork's branches `pr/computepipeline-static-dispatch`,
 `pr/colormap-typed`, `pr/ispressed-typed`, `pr/julia-earcut`, `trim/axis-typed-access` and `trim/cp-nesting-splat-fix`
-(merged locally), Bonito 5.3.1 and Julia 1.12. Builds are strict: `verify=:error, host=:wasi, trim=:safe,
+(merged locally), Bonito 5.3.1 and Julia 1.12 (rebuilt with Julia 1.13.3; the full SHAs, and how
+`bootstrap.sh` provisions them, are in the README). Builds are strict: `verify=:error, host=:wasi, trim=:safe,
 shell_first_mutables=true, on_unsupported=:error`.
 
 Every Julia step ran on its own with `--heap-size-hint=6G` under `capped.sh` (`/usr/bin/time -v` and a 12 GiB watchdog).
