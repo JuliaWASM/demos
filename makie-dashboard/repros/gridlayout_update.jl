@@ -2,7 +2,8 @@
 using WasmCodegen, WasmCompat, Makie
 const GridLayoutBase = Makie.GridLayoutBase
 using .GridLayoutBase: GridLayout
-cfg = WasmCodegen.Config(; host = :wasi, trim = :safe, verify = :warn, on_unsupported = :warn   # (:error stops at the first trim failure), shell_first_mutables = true)
+# (on_unsupported = :warn: :error stops at the first trim failure)
+cfg = WasmCodegen.Config(; host = :wasi, trim = :safe, verify = :warn, on_unsupported = :warn, shell_first_mutables = true)
 const GL = GridLayout()
 WasmCompat.Observables.close_world!(@__MODULE__, GL)   # (Observables with the listeners present, statically dispatched)
 relayout() = (GridLayoutBase.update!(GL); Int32(0))
