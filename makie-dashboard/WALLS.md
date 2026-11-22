@@ -174,8 +174,11 @@ Every Julia step ran on its own with `--heap-size-hint=6G` under `capped.sh` (`/
   `data:` module.
 - **Workaround:** `make_page.mjs` inlines the bundles as modules and decodes the session in place. It compiles
   the 11 snippets into the page (`window.__JSFN`, recorded by `record_jsfn.mjs`), and blanks the build's local
-  paths in the session data (same length). `check_page.mjs` runs the page in a sandboxed iframe with
-  `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'`.
+  paths in the session data (same length). `check_page.mjs` runs the page in a sandboxed iframe with exactly this policy (no external origin, no
+  eval, no fetch; it fails on any request other than the page itself and `data:`/`blob:` URLs):
+  `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'`.
+  The published page has no eval fallback: a snippet missing from `jsfn.json` throws, and `make_page.mjs`
+  refuses to write a page with an eval site.
 - **Proposed fix (Bonito):** a CSP-safe `export_static` option that emits the snippets as functions.
 
 ## 15. Smaller notes

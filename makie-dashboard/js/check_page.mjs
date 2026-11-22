@@ -4,15 +4,14 @@
 // figure's pixels and the module's state. Writes before/after screenshots and prints the timings.
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
+import { chromium } from 'playwright';   // (node_modules/ of this folder: package.json, npm ci)
 const here = path.dirname(new URL(import.meta.url).pathname);
-const { chromium } = createRequire(path.join(process.env.PLAYWRIGHT_DIR ?? path.join(here, '..', '..', 'node'), 'package.json'))('playwright');
 const [pagePath, layoutPath, shots] = process.argv.slice(2);
 const L = JSON.parse(fs.readFileSync(layoutPath, 'utf8'));
 fs.mkdirSync(shots, { recursive: true });
 const html = fs.readFileSync(pagePath);
 // the policy of WALLS.md (wall 14), verbatim: no external origin, no eval, no fetch
-const CSP = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'";
+const CSP = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'";
 const walls = fs.readFileSync(path.join(here, '..', 'WALLS.md'), 'utf8');
 let failures = 0;
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failures++; };
