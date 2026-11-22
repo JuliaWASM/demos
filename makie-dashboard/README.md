@@ -87,8 +87,9 @@ Variables (all optional):
   a failing compile. The module then lacks the other entry points, so `build_all.sh` fails at step 3: run
   `capped.sh logs/x.log 1200 build.jl build compile` directly for that.
 - `PROGRESS=1`: WasmCodegen prints its progress to the compile log.
-- `JULIA` (one command, default `julia`), `JULIA_ARGS` (its arguments, split on whitespace: e.g. `JULIA=julia
-  JULIA_ARGS=+1.13` for a juliaup channel, or `JULIA=/path/to/julia`), `JULIA_DEPOT_PATH` (default: `depot/` here in front of the default depots),
+- `JULIA` (one command, default `julia`), `JULIA_ARGS` (its arguments on one line, split on spaces and tabs,
+  never globbed or evaluated; a value containing a newline is rejected with an error rather than silently
+  truncated to its first line: e.g. `JULIA=julia JULIA_ARGS=+1.13` for a juliaup channel, or `JULIA=/path/to/julia`), `JULIA_DEPOT_PATH` (default: `depot/` here in front of the default depots),
   `JULIA_NUM_PRECOMPILE_TASKS` (bootstrap, default 4), `PLAYWRIGHT_BROWSERS_PATH` (default `.cache/ms-playwright`),
   and for `make_page.mjs` `STRIP_PREFIX` (the local path blanked in the session data, default this folder; the
   depots of `JULIA_DEPOT_PATH` are blanked too).

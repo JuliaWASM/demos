@@ -29,12 +29,13 @@ MAKIE_TREE=6d1fba47ea715d516d0e7ff6192efc01e2e1299c   # the tree of the merge: w
 MAKIE_MERGED=2a5f5261c22a34f3d8a473a8ccbfb6cb453d2610 # the merge commit itself (for reference; not checked)
 JULIA_VERSION=1.13   # the Manifest's julia_version (major.minor)
 NODE_MAJOR=26
-# JULIA is one command; JULIA_ARGS its extra arguments, split on whitespace (no globbing, no eval), e.g.
-# JULIA=julia JULIA_ARGS=+1.13 for juliaup's channel selector
+# JULIA is one command; JULIA_ARGS its extra arguments on one line, split on spaces and tabs (no globbing, no
+# eval), e.g. JULIA=julia JULIA_ARGS=+1.13 for juliaup's channel selector. A newline in it is an error.
 JULIA=${JULIA:-julia}
+die() { echo "bootstrap: $*" >&2; exit 1; }
+case ${JULIA_ARGS:-} in *$'\n'*) die "JULIA_ARGS contains a newline; put its arguments on one line, separated by spaces" ;; esac
 read -r -a JARGS <<< "${JULIA_ARGS:-}"
 
-die() { echo "bootstrap: $*" >&2; exit 1; }
 TMPD=$(mktemp -d); trap 'rm -rf "$TMPD"' EXIT
 # git without user/system config and hooks, for what must come out the same on every machine: the checkouts,
 # the merges (no merge.log, no signing, explicit messages) and the checks of the worktrees
@@ -43,10 +44,12 @@ giso() {
     git -c core.hooksPath=/dev/null -c merge.log=false -c commit.gpgsign=false -c advice.detachedHead=false "$@"
 }
 # the tree of DIR's worktree as it would be committed (tracked files and untracked non-ignored ones), computed in
-# a copy of its index: the clone's own index is left alone
+# a fresh temporary index read from HEAD, not a copy of the clone's own index (which is left alone): its
+# assume-unchanged and skip-worktree flags would make add -A skip those paths and hide their edits
 worktree_tree() {
   local dir=$1 idx=$TMPD/index
-  rm -f "$idx"; cp "$(giso -C "$dir" rev-parse --absolute-git-dir)/index" "$idx" 2>/dev/null || true
+  rm -f "$idx"
+  GIT_INDEX_FILE=$idx giso -C "$dir" read-tree HEAD
   GIT_INDEX_FILE=$idx giso -C "$dir" add -A
   GIT_INDEX_FILE=$idx giso -C "$dir" write-tree
 }
