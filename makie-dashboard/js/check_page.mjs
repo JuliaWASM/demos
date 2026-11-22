@@ -11,16 +11,25 @@ const [pagePath, layoutPath, shots] = process.argv.slice(2);
 const L = JSON.parse(fs.readFileSync(layoutPath, 'utf8'));
 fs.mkdirSync(shots, { recursive: true });
 const html = fs.readFileSync(pagePath);
-const CSP = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://cdnjs.cloudflare.com; " +
-  "style-src 'unsafe-inline'; img-src data: blob:; font-src data:";
+// the policy of WALLS.md (wall 14), verbatim: no external origin, no eval, no fetch
+const CSP = "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'";
+const walls = fs.readFileSync(path.join(here, '..', 'WALLS.md'), 'utf8');
 let failures = 0;
 const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) failures++; };
+check(walls.includes('`' + CSP + '`'), `the page is served with the CSP of WALLS.md: ${CSP}`);
 
 const browser = await chromium.launch({ args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'] });
 const page = await browser.newPage({ viewport: { width: 1000, height: 1200 } });
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error' || m.text().includes('[wasm]')) errors.push(m.text()); });
 page.on('pageerror', (e) => errors.push(String(e)));
+// the only requests: the embedding page, the page itself, data: and blob: URLs. Anything else fails the check
+// (and is aborted, so that it can't load)
+const PAGES = new Set(['https://host.test/', 'https://dash.test/']);
+const allowed = (u) => PAGES.has(u) || u.startsWith('data:') || u.startsWith('blob:');
+const unexpected = [];
+page.on('request', (q) => { if (!allowed(q.url())) unexpected.push(q.url()); });
+await page.context().route('**/*', (r) => (allowed(r.request().url()) ? r.fallback() : r.abort('blockedbyclient')));
 await page.route('https://host.test/', (r) => r.fulfill({ contentType: 'text/html', body:
   '<!doctype html><meta charset="utf-8"><iframe sandbox="allow-scripts" src="https://dash.test/" ' +
   'style="border:0;width:980px;height:1180px"></iframe>' }));
@@ -81,10 +90,13 @@ const diff = (a, c) => page.evaluate(async ([a, c]) => {
   let n = 0; for (let i = 0; i < x.length; i += 4) if (Math.abs(x[i] - y[i]) + Math.abs(x[i + 1] - y[i + 1]) + Math.abs(x[i + 2] - y[i + 2]) > 30) n++;
   return n;
 }, [a.toString('base64'), c.toString('base64')]);
+const glueFailed = await frame.evaluate(() => window.__dash.failed());
 await page.goto('about:blank');
 const d1 = await diff(before, after), d2 = await diff(after, afterClick);
 check(d1 > 2000, `drag changed ${d1} pixels of the figure`);
 check(d2 > 2000, `button changed ${d2} pixels of the figure`);
+check(unexpected.length === 0, `no requests but the page's own${unexpected.length ? ': ' + unexpected.slice(0, 3).join(' | ') : ''}`);
+check(!glueFailed, 'the glue reported no failure');
 check(errors.length === 0, `no console errors${errors.length ? ': ' + errors.slice(0, 3).join(' | ') : ''}`);
 const q = (p) => lat[Math.min(lat.length - 1, Math.floor(p * lat.length))];
 console.log(`input -> next frame after the update was applied: ${lat.length} updates, median ${q(0.5).toFixed(1)} ms, ` +

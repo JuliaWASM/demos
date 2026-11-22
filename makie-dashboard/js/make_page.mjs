@@ -26,11 +26,13 @@ const wglKey = raw.match(/BONITO_IMPORTS\['([^']+)'\]\s*=\s*import\(/)[1];
 const styles = [...raw.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]).join('\n');
 const body = raw.match(/<body>([\s\S]*)<\/body>/)[1].replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '');
 
-// Bonito: snippets from the compiled map (recording them with --record)
+// Bonito: snippets from the compiled map. Only the --record page (a build-time tool, opened without a CSP) keeps
+// Bonito's eval, to record them; the published page has no eval at all, and a snippet that wasn't recorded throws
+// (check_page.mjs, the last build step, then fails)
 const evalSite = 'new Function("__lookup_interpolated", "Bonito", source)';
 if (bonitoJs.split(evalSite).length !== 2) throw new Error('Bonito eval site not found once');
-bonitoJs = bonitoJs.replace(evalSite,
-  `((window.__RECORD && window.__RECORD.push(source)), (window.__JSFN && window.__JSFN.get(source)) || ${evalSite})`);
+bonitoJs = bonitoJs.replace(evalSite, record ? `(window.__RECORD.push(source), ${evalSite})`
+  : '(window.__JSFN.get(source) || window.__jsfnMissing(source))');
 
 // WGLMakie: an inline module can't be imported, so its exports resolve the promise Bonito's snippets wait for
 const exps = [...wglJs.matchAll(/^export\s*\{([^}]*)\};?\s*$/gm)];
@@ -99,6 +101,7 @@ html, body { margin: 0; background: var(--bg); }
 </div>
 <script>
 ${record ? 'window.__RECORD = [];' : ''}
+window.__jsfnMissing = (s) => { throw new Error('a Bonito snippet that is not compiled into the page (rerun record_jsfn.mjs): ' + s.slice(0, 200)); };
 window.__JSFN = new Map([
 ${lt(jsfn)}
 ]);
@@ -128,5 +131,10 @@ ${lt(glue)}
 `;
 let out = page.replace('${SIZE}', '00.0');
 out = page.replace('${SIZE}', mb(Buffer.byteLength(out)));
+// the published page must not be able to evaluate code: a build error, not a page that needs 'unsafe-eval'
+if (!record) {
+  const evals = [...out.matchAll(/\bnew Function\s*\(|\beval\s*\(/g)].map((m) => out.slice(Math.max(0, m.index - 60), m.index + 40));
+  if (evals.length) throw new Error(`the page would contain ${evals.length} eval site(s), e.g. ${JSON.stringify(evals[0])}`);
+}
 fs.writeFileSync(outPath, out);
 console.log(`${outPath}: ${mb(Buffer.byteLength(out))} MB (wasm ${mb(wasm.length)} MB, gzipped ${mb(wasmGz.length)} MB); ${sources.length} snippets`);
