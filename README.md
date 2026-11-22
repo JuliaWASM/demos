@@ -9,6 +9,7 @@ Each demo is a static folder served as-is. There is no build step in this repo.
 | Demo | Description | Requirements |
 | --- | --- | --- |
 | [`tyler-map/`](tyler-map/) ([live](https://juliawasm.github.io/demos/tyler-map/)) | A Tyler-like interactive map with live OpenStreetMap tiles. Camera, tile choice, PNG decoding and Makie plots run as Julia compiled to wasm. | JSPI (Chrome 137+), network access to tile.openstreetmap.org |
+| [`makie-dashboard/`](makie-dashboard/) (source only: `build_all.sh` builds the 8 MB self-contained page) | A Makie dashboard (line, heatmap, two Sliders, a Button) whose blocks, Observables, plot updates and WGLMakie update messages run as Julia compiled to wasm; WGLMakie's three.js client draws them. See its `WALLS.md`. | WebAssembly GC and exception handling (exnref): recent Chromium |
 
 ## Adding a demo
 

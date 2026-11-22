@@ -1,0 +1,87 @@
+diff --git a/ext/WasmCompatObservablesExt.jl b/ext/WasmCompatObservablesExt.jl
+index bb7776b..b4266b8 100644
+--- a/ext/WasmCompatObservablesExt.jl
++++ b/ext/WasmCompatObservablesExt.jl
+@@ -247,8 +247,8 @@ end
+ 
+ ### Statically dispatched Observables (what the overlays call)
+ 
+-@noinline unregistered_listener() =
+-    throw(ErrorException("WasmCompat.Observables: a listener of a type not in the closed world (see close_world!)"))
++@noinline unregistered_listener(where::String = "") =
++    throw(ErrorException(string("WasmCompat.Observables: a listener of a type not in the closed world (see close_world!)", where)))
+ @noinline unregistered_value() =
+     throw(ErrorException("WasmCompat.Observables: a value of a type not in the closed world (see close_world!)"))
+ 
+@@ -285,7 +285,7 @@ end
+ # compile their code, which is not trim-safe)
+ function notify_unregistered(@nospecialize(obs))::Bool
+     obs isa Observable && isempty((obs::Observable).listeners) && return false
+-    return unregistered_listener()
++    return unregistered_listener(" [notify_unregistered]")
+ end
+ 
+ notify_closed(obs::AbstractObservable)::Bool = notify_any(Base.inferencebarrier(obs))
+@@ -300,7 +300,7 @@ function notify_typed(obs::AbstractObservable)::Bool
+ end
+ 
+ @generated function call_listener(obs, f, val, ::Type{Fs}) where {Fs<:Tuple}
+-    ex = :(unregistered_listener())
++    ex = :(unregistered_listener($(string(" [call_listener of ", obs, ", ", length(fieldtypes(Fs)), " listener types]"))))
+     for F in reverse(fieldtypes(Fs))
+         g = F === SetindexCallback ? :(SetindexFrom(f::$F, cw_setindex_types($obs))) : :(f::$F)
+         ex = :(f isa $F ? split_call($g, val, cw_value_types($obs, $F)) : $ex)
+@@ -357,7 +357,7 @@ end
+ 
+ # the listeners whose fields Observables does not type: an isa chain over the recorded field types
+ @generated function call_mapcallback(mc::MapCallback, ::Type{Ts}) where {Ts<:Tuple}
+-    ex = :(unregistered_listener())
++    ex = :(unregistered_listener(" [call_mapcallback]"))
+     for T in reverse(fieldtypes(Ts))
+         F, R, A = fieldtypes(T)
+         ex = :(mc.f isa $F && mc.result isa $R && mc.args isa $A ?
+@@ -367,7 +367,7 @@ end
+ end
+ 
+ @generated function call_onany(onany::OnAny, ::Type{Ts}) where {Ts<:Tuple}
+-    ex = :(unregistered_listener())
++    ex = :(unregistered_listener(" [call_onany]"))
+     for T in reverse(fieldtypes(Ts))
+         F, A = fieldtypes(T)
+         ex = :(onany.f isa $F && onany.args isa $A ? apply_closed(onany.f::$F, onany.args::$A) : $ex)
+@@ -376,7 +376,7 @@ end
+ end
+ 
+ @generated function call_setindex(sc::SetindexCallback, x, ::Type{Ts}) where {Ts<:Tuple}
+-    ex = :(unregistered_listener())
++    ex = :(unregistered_listener(" [call_setindex]"))
+     for O in reverse(fieldtypes(Ts))
+         ex = :(sc.obs isa $O ? (setindex_closed!(sc.obs::$O, x); x) : $ex)   # (`x`, as Observables' `sc.obs[] = x`)
+     end
+@@ -385,7 +385,7 @@ end
+ 
+ # the hooks of Observables.addhandler_callbacks/removehandler_callbacks, of the types present at closing
+ @generated function call_hooks(hooks::Vector{Any}, ::Type{Gs}, args...) where {Gs<:Tuple}
+-    ex = :(unregistered_listener())
++    ex = :(unregistered_listener(" [call_hooks]"))
+     for G in reverse(fieldtypes(Gs))
+         ex = :(g isa $G ? (g::$G)(args...) : $ex)
+     end
+@@ -397,7 +397,7 @@ end
+ end
+ 
+ function check_registered(@nospecialize(observable::AbstractObservable), @nospecialize(f))
+-    is_registered(typeof(f), cw_listener_types(typeof(observable))) || unregistered_listener()
++    is_registered(typeof(f), cw_listener_types(typeof(observable))) || unregistered_listener(" [check_registered]")
+     return
+ end
+ 
+@@ -423,7 +423,7 @@ function off_closed(observable::AbstractObservable, f)
+ end
+ 
+ @generated function dispatch_off(obs, f, ::Type{Os}) where {Os<:Tuple}
+-    ex = :(unregistered_listener())
++    ex = :(unregistered_listener(" [dispatch_off]"))
+     for O in reverse(fieldtypes(Os))
+         ex = :(obs isa $O ? off_closed(obs::$O, f) : $ex)
+     end

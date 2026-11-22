@@ -1,0 +1,12 @@
+diff --git a/Makie/src/makielayout/mousestatemachine.jl b/Makie/src/makielayout/mousestatemachine.jl
+index c85e5440d..87bc7a947 100644
+--- a/Makie/src/makielayout/mousestatemachine.jl
++++ b/Makie/src/makielayout/mousestatemachine.jl
+@@ -186,7 +186,6 @@ function to_click_event(b::Mouse.Button)
+ end
+ 
+ function _addmouseevents!(scene, is_mouse_over_relevant_area, priority)
+-    Mouse = Makie.Mouse
+     dblclick_max_interval = 0.2
+ 
+     mouseevent = Observable{MouseEvent}(
