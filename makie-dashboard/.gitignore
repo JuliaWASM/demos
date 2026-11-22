@@ -1,0 +1,11 @@
+# build outputs and provisioned dependencies (bootstrap.sh, build_all.sh)
+/build/
+/logs/
+/src/
+/depot/
+/node_modules/
+/.cache/
+/shots/
+/index.html
+*.wasm
+*.log
