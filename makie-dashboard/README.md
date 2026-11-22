@@ -18,9 +18,10 @@ or shows the second series.
 
 ## Numbers (this build)
 
-- Module: 23.8 MB from the compile, 20.3 MB after `wasm-opt -O2`, 4.8 MB gzipped. The page `index.html` is
-  8.1 MB, self-contained.
-- Compile: 171 s in `WasmCodegen.compile`, 2.56 GiB peak RSS for the whole `build.jl`. wasm-opt: 21 s, 2.0 GiB.
+- Module: 23.8 MB from the compile, 20.3 MB after `wasm-opt -O2`, 4.8 MB gzipped. The page `build/index.html`
+  is 8.1 MB, self-contained.
+- Compile (Julia 1.13.3): 158 s in `WasmCodegen.compile`, 2.50 GiB peak RSS for the whole `build.jl`. wasm-opt:
+  20 s, 2.07 GiB.
 - Native and Wasm give the same bytes: the 24-step event script (two knob drags, a button press, a move away,
   `set_slider`, `click_button`) gives 76 update messages (183 kB), identical in Node (`run_wasm.mjs`). Per step,
   in Node: median 0.6 ms (event and message encoding); the first step takes about 270 ms (V8's lazy compilation).
@@ -33,7 +34,7 @@ or shows the second series.
 Supported: **Julia 1.13** (the committed `env/Manifest.toml` was resolved with 1.13.3; with juliaup,
 `juliaup add 1.13` and, if it isn't the default, `JULIA="julia +1.13"`), **Node ≥ 26** (tested with 26.10.0,
 npm 11.19.1), git, `/usr/bin/time` (GNU time) and Linux (`capped.sh` reads `/proc`). Memory: **6 GB free RAM is
-enough** (the largest peak is the precompilation, 4.4 GiB; see below). About 3 GB of disk for the clones, the
+enough** (the largest peak is the precompilation, 4.40 GiB; see below). About 3 GB of disk for the clones, the
 depot and Chromium.
 
 From a clean checkout, in this folder:
@@ -67,13 +68,13 @@ against the pins. `capped.sh LOG SECONDS setup_env.jl resolve` regenerates `env/
 Every Julia step runs on its own under `capped.sh`: `--heap-size-hint=6G`, `/usr/bin/time -v`, a 12 GiB / time
 watchdog, and Julia's exit status (124 for a watchdog kill). `build_all.sh` empties `build/` first, stops at the
 first failing step and checks that each step wrote its outputs. Peak RSS per step (`/usr/bin/time -v`, this
-build, 2026-11-22):
+build from a clean checkout, 2026-11-22):
 
 | step | peak RSS | time |
 |---|---|---|
-| `bootstrap.sh`: `setup_env.jl` (precompile, `JULIA_NUM_PRECOMPILE_TASKS=4`) | 4.41 GiB | 136 s |
-| `build_all.sh` 1: `build.jl build compile` | 2.61 GiB | 201 s (158 s in `WasmCodegen.compile`) |
-| `build_all.sh` 2: `optimize.jl` (wasm-opt -O2) | 1.97 GiB | 20 s |
+| `bootstrap.sh`: `setup_env.jl` (precompile, `JULIA_NUM_PRECOMPILE_TASKS=4`) | 4.40 GiB | 135 s |
+| `build_all.sh` 1: `build.jl build compile` | 2.50 GiB | 200 s (158 s in `WasmCodegen.compile`) |
+| `build_all.sh` 2: `optimize.jl` (wasm-opt -O2) | 2.07 GiB | 20 s |
 
 The other steps run in Node (`run_wasm.mjs`, `record_jsfn.mjs`, `make_page.mjs`, `check_page.mjs`).
 
