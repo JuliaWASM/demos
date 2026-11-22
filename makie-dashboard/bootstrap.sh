@@ -4,8 +4,9 @@
 #                 branches merged locally, deterministically), with patches/ applied
 #   env/          the Julia project: the committed Manifest.toml instantiated (setup_env.jl, under capped.sh)
 #   node_modules/ Playwright at the version of package-lock.json (npm ci), and its Chromium in .cache/
-# Rerunnable: existing clones are checked against the pins instead of cloned again.
-# JULIA, JULIA_DEPOT_PATH and PLAYWRIGHT_BROWSERS_PATH are taken from the environment when set.
+# Rerunnable: an existing clone must be exactly its pin plus its patch (or the bare pin, then the patch is applied);
+# anything else (other commits, edits, untracked files) stops the script with the differences, and nothing in it
+# is changed. JULIA, JULIA_ARGS, JULIA_DEPOT_PATH and PLAYWRIGHT_BROWSERS_PATH are taken from the environment.
 set -euo pipefail
 D=$(cd "$(dirname "$0")" && pwd); cd "$D"
 export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-$D/.cache/ms-playwright}"
@@ -24,37 +25,82 @@ MAKIE_BRANCHES=(   # merged in this order
   "trim/axis-typed-access d954c406224e5ed60dbcddc5e5e5ce2d521add3d"
   "trim/cp-nesting-splat-fix bedfca3739243ad866590a95fb82920cd28d3be9"
 )
-MAKIE_MERGED=2a5f5261c22a34f3d8a473a8ccbfb6cb453d2610   # the local merge commit (fixed identity and dates)
-MAKIE_TREE=6d1fba47ea715d516d0e7ff6192efc01e2e1299c     # its tree
+MAKIE_TREE=6d1fba47ea715d516d0e7ff6192efc01e2e1299c   # the tree of the merge: what is checked
+MAKIE_MERGED=2a5f5261c22a34f3d8a473a8ccbfb6cb453d2610 # the merge commit itself (for reference; not checked)
 JULIA_VERSION=1.13   # the Manifest's julia_version (major.minor)
 NODE_MAJOR=26
+# JULIA is one command; JULIA_ARGS its extra arguments, split on whitespace (no globbing, no eval), e.g.
+# JULIA=julia JULIA_ARGS=+1.13 for juliaup's channel selector
+JULIA=${JULIA:-julia}
+read -r -a JARGS <<< "${JULIA_ARGS:-}"
 
 die() { echo "bootstrap: $*" >&2; exit 1; }
-# the patch must be applied exactly once (applied now, or found applied by an earlier run)
-patch_once() {
-  local dir=$1 p=$D/patches/$2
-  if git -C "$dir" apply --check "$p" 2>/dev/null; then git -C "$dir" apply "$p"; echo "  applied $2"
-  elif git -C "$dir" apply --reverse --check "$p" 2>/dev/null; then echo "  $2 already applied"
-  else die "$2 doesn't apply to $dir (delete src/ and rerun)"; fi
+TMPD=$(mktemp -d); trap 'rm -rf "$TMPD"' EXIT
+# git without user/system config and hooks, for what must come out the same on every machine: the checkouts,
+# the merges (no merge.log, no signing, explicit messages) and the checks of the worktrees
+giso() {
+  GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 \
+    git -c core.hooksPath=/dev/null -c merge.log=false -c commit.gpgsign=false -c advice.detachedHead=false "$@"
+}
+# the tree of DIR's worktree as it would be committed (tracked files and untracked non-ignored ones), computed in
+# a copy of its index: the clone's own index is left alone
+worktree_tree() {
+  local dir=$1 idx=$TMPD/index
+  rm -f "$idx"; cp "$(giso -C "$dir" rev-parse --absolute-git-dir)/index" "$idx" 2>/dev/null || true
+  GIT_INDEX_FILE=$idx giso -C "$dir" add -A
+  GIT_INDEX_FILE=$idx giso -C "$dir" write-tree
+}
+# the tree of DIR's HEAD with PATCH applied (in a temporary index)
+patched_tree() {
+  local dir=$1 p=$2 idx=$TMPD/index
+  rm -f "$idx"
+  GIT_INDEX_FILE=$idx giso -C "$dir" read-tree HEAD
+  GIT_INDEX_FILE=$idx giso -C "$dir" apply --cached "$p" || die "patches/${p##*/} doesn't apply to $dir"
+  GIT_INDEX_FILE=$idx giso -C "$dir" write-tree
+}
+# DIR's worktree must be exactly HEAD plus PATCH (or HEAD alone when no PATCH is given). A pristine HEAD gets the
+# patch applied; anything else stops with the differences listed. Nothing in DIR is reset or deleted.
+settle() {
+  local dir=$1 name=${2:-} head want have untracked
+  head=$(giso -C "$dir" rev-parse 'HEAD^{tree}')
+  if [ -n "$name" ]; then want=$(patched_tree "$dir" "$D/patches/$name"); else want=$head; fi
+  have=$(worktree_tree "$dir")
+  if [ "$have" = "$want" ]; then
+    echo "  $dir: worktree verified${name:+ (pin + $name)}"
+  elif [ "$have" = "$head" ]; then
+    giso -C "$dir" apply "$D/patches/$name"
+    [ "$(worktree_tree "$dir")" = "$want" ] || die "$dir: applying $name didn't give the expected tree $want"
+    echo "  $dir: applied $name"
+  else
+    untracked=$(giso -C "$dir" ls-files --others --exclude-standard)
+    {
+      echo "bootstrap: $dir is not exactly its pin${name:+ plus patches/$name}; differences (A extra, D missing, M changed):"
+      giso -C "$dir" diff --no-renames --name-status "$want" "$have" | sed 's/^/    /'
+      [ -z "$untracked" ] || { echo "  of which untracked (not ignored):"; echo "$untracked" | sed 's/^/    /'; }
+      echo "  bootstrap changed nothing in $dir: commit, stash or move these edits elsewhere, or delete $dir and rerun"
+    } >&2
+    exit 1
+  fi
 }
 # clone URL at SHA into src/NAME (detached), or check an existing clone's HEAD
 pin() {
   local name=$1 url=$2 sha=$3 dir=src/$1
   if [ -d "$dir/.git" ]; then
-    [ "$(git -C "$dir" rev-parse HEAD)" = "$sha" ] || die "$dir is not at $sha (delete it and rerun)"
+    [ "$(git -C "$dir" rev-parse HEAD)" = "$sha" ] || die "$dir: HEAD is $(git -C "$dir" rev-parse HEAD), not $sha (delete $dir and rerun)"
     echo "  $name at $sha (existing clone)"
   else
     git clone -q --filter=blob:none --no-checkout "$url" "$dir"
     git -C "$dir" fetch -q origin "$sha"
-    git -C "$dir" -c advice.detachedHead=false checkout -q --detach "$sha"
+    giso -C "$dir" checkout -q --detach "$sha"
     echo "  $name at $sha"
   fi
 }
 
 echo "== tools"
 command -v git >/dev/null || die "git not found"
-jv=$("${JULIA:-julia}" --startup-file=no -e 'print(VERSION.major, ".", VERSION.minor)') || die "julia not found"
-[ "$jv" = "$JULIA_VERSION" ] || die "julia $jv; the Manifest needs $JULIA_VERSION (e.g. juliaup add $JULIA_VERSION; JULIA='julia +$JULIA_VERSION')"
+command -v "$JULIA" >/dev/null || die "JULIA=$JULIA is not a command (arguments go in JULIA_ARGS, e.g. JULIA=julia JULIA_ARGS=+$JULIA_VERSION)"
+jv=$("$JULIA" "${JARGS[@]}" --startup-file=no -e 'print(VERSION.major, ".", VERSION.minor)') || die "$JULIA ${JULIA_ARGS:-} failed"
+[ "$jv" = "$JULIA_VERSION" ] || die "julia $jv; the Manifest needs $JULIA_VERSION (e.g. juliaup add $JULIA_VERSION; JULIA_ARGS=+$JULIA_VERSION)"
 nv=$(node -p 'process.versions.node.split(".")[0]') || die "node not found"
 [ "$nv" -ge "$NODE_MAJOR" ] || die "node $nv; needs >= $NODE_MAJOR"
 echo "  julia $jv, node $(node --version), npm $(npm --version)"
@@ -65,8 +111,9 @@ pin WasmCodegen.jl "${WASMCODEGEN[@]}"
 pin WasmCompat.jl "${WASMCOMPAT[@]}"
 pin WasmHost.jl "${WASMHOST[@]}"
 if [ -d src/Makie.jl/.git ]; then
-  [ "$(git -C src/Makie.jl rev-parse HEAD)" = "$MAKIE_MERGED" ] || die "src/Makie.jl is not at $MAKIE_MERGED (delete it and rerun)"
-  echo "  Makie.jl at $MAKIE_MERGED (existing clone)"
+  t=$(git -C src/Makie.jl rev-parse 'HEAD^{tree}')
+  [ "$t" = "$MAKIE_TREE" ] || die "src/Makie.jl: HEAD's tree is $t, not the merged tree $MAKIE_TREE (delete it and rerun)"
+  echo "  Makie.jl at tree $MAKIE_TREE (existing clone)"
 else
   pin Makie.jl "${MAKIE[@]}"
   (
@@ -75,20 +122,26 @@ else
     for b in "${MAKIE_BRANCHES[@]}"; do git fetch -q fork "${b#* }"; done
     # both sides append a testset to the end of this file: keep both
     echo "ComputePipeline/test/unit_tests.jl merge=union" > .git/info/attributes
-    # a fixed identity and date make the merge commits, and so the final SHA, the same on every machine
+    # a fixed identity, date and message, and no user config: the same merge commits on every machine
     export GIT_AUTHOR_NAME=bootstrap GIT_AUTHOR_EMAIL=bootstrap GIT_COMMITTER_NAME=bootstrap GIT_COMMITTER_EMAIL=bootstrap
     export GIT_AUTHOR_DATE=2026-11-22T00:00:00Z GIT_COMMITTER_DATE=2026-11-22T00:00:00Z
-    git checkout -q -b local-merge
+    giso checkout -q -b local-merge
     for b in "${MAKIE_BRANCHES[@]}"; do
-      git merge -q --no-edit "${b#* }" >/dev/null || die "merging ${b% *} failed"
+      giso merge -q --no-edit --no-verify -m "Merge commit '${b#* }' into local-merge" "${b#* }" >/dev/null \
+        || die "merging ${b% *} failed"
     done
   )
-  [ "$(git -C src/Makie.jl rev-parse 'HEAD^{tree}')" = "$MAKIE_TREE" ] || die "src/Makie.jl: the merged tree is not $MAKIE_TREE"
-  [ "$(git -C src/Makie.jl rev-parse HEAD)" = "$MAKIE_MERGED" ] || die "src/Makie.jl: the merge commit is not $MAKIE_MERGED"
-  echo "  Makie.jl merged: $MAKIE_MERGED (tree $MAKIE_TREE)"
+  t=$(git -C src/Makie.jl rev-parse 'HEAD^{tree}')
+  [ "$t" = "$MAKIE_TREE" ] || die "src/Makie.jl: the merged tree is $t, not $MAKIE_TREE"
+  c=$(git -C src/Makie.jl rev-parse HEAD)
+  echo "  Makie.jl merged: $c (tree $MAKIE_TREE)"
+  [ "$c" = "$MAKIE_MERGED" ] || echo "  (the merge commit isn't the reference $MAKIE_MERGED, but only the tree matters)"
 fi
-patch_once src/Makie.jl Makie-mousestatemachine.diff
-patch_once src/WasmCompat.jl WasmCompat-unregistered-listener-site.diff
+settle src/WasmCodegen.jl
+settle src/WasmCompat.jl WasmCompat-unregistered-listener-site.diff
+settle src/WasmHost.jl
+settle src/Makie.jl Makie-mousestatemachine.diff
+
 
 echo "== env/ (Julia: instantiate the committed Manifest, precompile)"
 mkdir -p logs

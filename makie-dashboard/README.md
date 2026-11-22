@@ -32,7 +32,7 @@ or shows the second series.
 ## Build
 
 Supported: **Julia 1.13** (the committed `env/Manifest.toml` was resolved with 1.13.3; with juliaup,
-`juliaup add 1.13` and, if it isn't the default, `JULIA="julia +1.13"`), **Node ≥ 26** (tested with 26.10.0,
+`juliaup add 1.13` and, if it isn't the default, `JULIA_ARGS=+1.13`), **Node ≥ 26** (tested with 26.10.0,
 npm 11.19.1), git, `/usr/bin/time` (GNU time) and Linux (`capped.sh` reads `/proc`). Memory: **6 GB free RAM is
 enough** (the largest peak is the precompilation, 4.40 GiB; see below). About 3 GB of disk for the clones, the
 depot and Chromium.
@@ -45,11 +45,12 @@ From a clean checkout, in this folder:
 ```
 
 `bootstrap.sh` clones each source dependency at the full SHA below (Makie: the base, then the six fork branches
-merged locally in this order with a fixed identity and date, so the merge commit is the same everywhere; the
-script checks it), applies `patches/`, instantiates the committed `env/Manifest.toml` (registered packages,
+merged locally in this order with a fixed identity, date and message and without user/system git config or
+hooks; the script checks the merged tree), applies `patches/`, instantiates the committed `env/Manifest.toml` (registered packages,
 Bonito 5.3.1 among them, are pinned there) and runs `npm ci` from `package-lock.json` (Playwright 1.65.1) and
-`playwright install chromium` (into `.cache/ms-playwright`). It can be rerun: existing clones are checked
-against the pins. `capped.sh LOG SECONDS setup_env.jl resolve` regenerates `env/` from `src/` (then commit it).
+`playwright install chromium` (into `.cache/ms-playwright`). It can be rerun: an existing clone must be exactly its pin plus its
+patch (HEAD, tracked files, no untracked non-ignored files), otherwise the script stops and lists the differences
+without changing anything. `capped.sh LOG SECONDS setup_env.jl resolve` regenerates `env/` from `src/` (then commit it).
 
 | source | repository | commit |
 |---|---|---|
@@ -63,7 +64,7 @@ against the pins. `capped.sh LOG SECONDS setup_env.jl resolve` regenerates `env/
 | `pr/julia-earcut` | same | `b58f531e3c8cd2de8052e154c4e0f3f01b93f28d` |
 | `trim/axis-typed-access` | same | `d954c406224e5ed60dbcddc5e5e5ce2d521add3d` |
 | `trim/cp-nesting-splat-fix` | same | `bedfca3739243ad866590a95fb82920cd28d3be9` |
-| Makie.jl, merged locally (+ patch) | (built by `bootstrap.sh`) | `2a5f5261c22a34f3d8a473a8ccbfb6cb453d2610`, tree `6d1fba47ea715d516d0e7ff6192efc01e2e1299c` |
+| Makie.jl, merged locally (+ patch) | (built by `bootstrap.sh`) | tree `6d1fba47ea715d516d0e7ff6192efc01e2e1299c` (checked); commit `2a5f5261c22a34f3d8a473a8ccbfb6cb453d2610` |
 
 Every Julia step runs on its own under `capped.sh`: `--heap-size-hint=6G`, `/usr/bin/time -v`, a 12 GiB / time
 watchdog, and Julia's exit status (124 for a watchdog kill). `build_all.sh` empties `build/` first, stops at the
@@ -86,7 +87,8 @@ Variables (all optional):
   a failing compile. The module then lacks the other entry points, so `build_all.sh` fails at step 3: run
   `capped.sh logs/x.log 1200 build.jl build compile` directly for that.
 - `PROGRESS=1`: WasmCodegen prints its progress to the compile log.
-- `JULIA` (default `julia`), `JULIA_DEPOT_PATH` (default: `depot/` here in front of the default depots),
+- `JULIA` (one command, default `julia`), `JULIA_ARGS` (its arguments, split on whitespace: e.g. `JULIA=julia
+  JULIA_ARGS=+1.13` for a juliaup channel, or `JULIA=/path/to/julia`), `JULIA_DEPOT_PATH` (default: `depot/` here in front of the default depots),
   `JULIA_NUM_PRECOMPILE_TASKS` (bootstrap, default 4), `PLAYWRIGHT_BROWSERS_PATH` (default `.cache/ms-playwright`),
   and for `make_page.mjs` `STRIP_PREFIX` (the local path blanked in the session data, default this folder; the
   depots of `JULIA_DEPOT_PATH` are blanked too).
